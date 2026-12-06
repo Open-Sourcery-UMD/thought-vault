@@ -40,13 +40,31 @@ jobs:
         run: npm run build
 
 
-  backend:
+    backend:
     name: Backend
 
     runs-on: ubuntu-latest
 
     env:
       DATABASE_URL: postgresql://ci:ci@localhost:5432/ci
+
+    services:
+      postgres:
+        image: pgvector/pgvector:0.8.7-pg17-bookworm
+
+        env:
+          POSTGRES_DB: ci
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci
+
+        ports:
+          - 5432:5432
+
+        options: >-
+          --health-cmd "pg_isready -U ci -d ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
 
     steps:
       - name: Checkout repository
@@ -62,6 +80,16 @@ jobs:
       - name: Install dependencies
         working-directory: backend
         run: npm ci
+
+      - name: Apply database migrations
+        working-directory: backend
+        run: npm run db:deploy
+
+      - name: Verify pgvector
+        run: |
+          docker exec ${{ job.services.postgres.id }} \
+            psql -U ci -d ci -v ON_ERROR_STOP=1 \
+            -c "SELECT '[1,2,3]'::vector <=> '[1,2,3]'::vector AS cosine_distance;"
 
       - name: Lint
         working-directory: backend
